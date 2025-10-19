@@ -10,7 +10,6 @@ const __dirname = dirname(__filename);
 
 let session;
 
-// ✅ Load ONNX model once
 (async () => {
   try {
     const modelPath = path.join(process.cwd(), "best.onnx");
@@ -23,7 +22,6 @@ let session;
   }
 })();
 
-// 🅿️ Parking box structures
 class ParkingBoxes {
   constructor(parkingBoxes) {
     this.parkingBoxes = parkingBoxes;
@@ -43,11 +41,21 @@ class ParkingBox {
     this.y2 = y2;
   }
 
-  getLabel() { return this.label; }
-  getX1() { return this.x1; }
-  getY1() { return this.y1; }
-  getX2() { return this.x2; }
-  getY2() { return this.y2; }
+  getLabel() {
+    return this.label;
+  }
+  getX1() {
+    return this.x1;
+  }
+  getY1() {
+    return this.y1;
+  }
+  getX2() {
+    return this.x2;
+  }
+  getY2() {
+    return this.y2;
+  }
 }
 
 class Detection {
@@ -60,14 +68,23 @@ class Detection {
     this.label = label;
   }
 
-  getX1() { return this.x1; }
-  getY1() { return this.y1; }
-  getX2() { return this.x2; }
-  getY2() { return this.y2; }
-  getConfidence() { return this.confidence; }
+  getX1() {
+    return this.x1;
+  }
+  getY1() {
+    return this.y1;
+  }
+  getX2() {
+    return this.x2;
+  }
+  getY2() {
+    return this.y2;
+  }
+  getConfidence() {
+    return this.confidence;
+  }
 }
 
-// ✅ Improved intersection check - more sensitive to detect cars
 function doesIntersect(parkingBox, detection) {
   const x_left = Math.max(parkingBox.getX1(), detection.getX1());
   const x_right = Math.min(parkingBox.getX2(), detection.getX2());
@@ -77,22 +94,30 @@ function doesIntersect(parkingBox, detection) {
   if (x_right < x_left || y_bottom < y_top) return false;
 
   const intersectionArea = (x_right - x_left) * (y_bottom - y_top);
-  const parkingArea = (parkingBox.getX2() - parkingBox.getX1()) * (parkingBox.getY2() - parkingBox.getY1());
-  const detectionArea = (detection.getX2() - detection.getX1()) * (detection.getY2() - detection.getY1());
-  
+  const parkingArea =
+    (parkingBox.getX2() - parkingBox.getX1()) *
+    (parkingBox.getY2() - parkingBox.getY1());
+  const detectionArea =
+    (detection.getX2() - detection.getX1()) *
+    (detection.getY2() - detection.getY1());
+
   const percentageOfParking = (intersectionArea / parkingArea) * 100;
   const percentageOfDetection = (intersectionArea / detectionArea) * 100;
 
   // More sensitive thresholds
-  if (percentageOfParking > 30) return true;  // Lowered from 50%
+  if (percentageOfParking > 30) return true; // Lowered from 50%
   if (percentageOfDetection > 50) return true; // New check
-  
+
   // Check if detection center is in parking slot
   const xCenter = (detection.getX2() + detection.getX1()) / 2;
   const yCenter = (detection.getY2() + detection.getY1()) / 2;
 
-  if (xCenter > parkingBox.getX1() && xCenter < parkingBox.getX2() && 
-      yCenter > parkingBox.getY1() && yCenter < parkingBox.getY2()) {
+  if (
+    xCenter > parkingBox.getX1() &&
+    xCenter < parkingBox.getX2() &&
+    yCenter > parkingBox.getY1() &&
+    yCenter < parkingBox.getY2()
+  ) {
     return true;
   }
 
@@ -101,12 +126,16 @@ function doesIntersect(parkingBox, detection) {
     [detection.getX1(), detection.getY1()],
     [detection.getX2(), detection.getY1()],
     [detection.getX1(), detection.getY2()],
-    [detection.getX2(), detection.getY2()]
+    [detection.getX2(), detection.getY2()],
   ];
 
   for (const [x, y] of corners) {
-    if (x > parkingBox.getX1() && x < parkingBox.getX2() && 
-        y > parkingBox.getY1() && y < parkingBox.getY2()) {
+    if (
+      x > parkingBox.getX1() &&
+      x < parkingBox.getX2() &&
+      y > parkingBox.getY1() &&
+      y < parkingBox.getY2()
+    ) {
       return true;
     }
   }
@@ -114,12 +143,11 @@ function doesIntersect(parkingBox, detection) {
   return false;
 }
 
-// ✅ Load parking boxes from database
 async function loadParkingBoxesFromDB(parkingLotId = 1) {
   try {
     const parkingService = new ParkingService();
     const slots = await parkingService.getParkingSlots(parkingLotId);
-    
+
     if (!slots || slots.length === 0) {
       throw new Error(`No parking slots found for parking lot ${parkingLotId}`);
     }
@@ -135,63 +163,88 @@ async function loadParkingBoxesFromDB(parkingLotId = 1) {
   }
 }
 
-// ✅ Sort utility
-function order(list) {
-  return list.sort((a, b) =>
-    !isNaN(a) && !isNaN(b)
-      ? parseInt(a) - parseInt(b)
-      : a.localeCompare(b)
-  );
-}
-
-// ✅ Simple parking detection endpoint
 export const processFile = async (req, res) => {
   try {
     if (!session) return res.status(500).json({ error: "Model not loaded yet" });
     if (!req.file) return res.status(400).json({ error: "No file uploaded" });
 
-    // Load parking slots from database
+    // Load parking slots from database (ORIGINAL image coordinate system)
     const parkingLotId = parseInt(req.query.parkingLotId) || 1;
     const parkingBoxes = await loadParkingBoxesFromDB(parkingLotId);
 
-    // Process image
-    const image = await Jimp.read(req.file.path);
-    image.resize(640, 640);
-    const imageData = new Float32Array(640 * 640 * 3);
+    // Read original image (NO direct resize here)
+    const orig = await Jimp.read(req.file.path);
+    const origW = orig.bitmap.width;
+    const origH = orig.bitmap.height;
 
-    let i = 0;
-    image.scan(0, 0, 640, 640, (x, y, idxPix) => {
-      const r = image.bitmap.data[idxPix + 0] / 255;
-      const g = image.bitmap.data[idxPix + 1] / 255;
-      const b = image.bitmap.data[idxPix + 2] / 255;
-      imageData[i++] = r;
-      imageData[i++] = g;
-      imageData[i++] = b;
+    // === Letterbox to 640x640 (keep aspect ratio + pad) ===
+    const TARGET = 640;
+    const scale = Math.min(TARGET / origW, TARGET / origH);
+    const newW = Math.round(origW * scale);
+    const newH = Math.round(origH * scale);
+    const padX = Math.floor((TARGET - newW) / 2);
+    const padY = Math.floor((TARGET - newH) / 2);
+
+    const resized = orig.clone().resize(newW, newH);          // keeps aspect ratio
+    const letter = new Jimp(TARGET, TARGET, 0x000000FF);      // black background
+    letter.composite(resized, padX, padY);                    // center the image
+
+    // === Build CHW float32 tensor [1,3,640,640] ===
+    const W = TARGET, H = TARGET;
+    const chw = new Float32Array(3 * W * H);
+    letter.scan(0, 0, W, H, (x, y, idx) => {
+      const r = letter.bitmap.data[idx + 0] / 255;
+      const g = letter.bitmap.data[idx + 1] / 255;
+      const b = letter.bitmap.data[idx + 2] / 255;
+      const i = y * W + x;
+      chw[i] = r;                 // R plane
+      chw[W * H + i] = g;         // G plane
+      chw[2 * W * H + i] = b;     // B plane
     });
 
-    // Run ONNX model
-    const tensor = new ort.Tensor("float32", imageData, [1, 3, 640, 640]);
-    const output = await session.run({ images: tensor });
-    const predictions = output[Object.keys(output)[0]].data;
+    const inputName =
+      (session.inputNames && session.inputNames[0]) ||
+      (session.inputMetadata && Object.keys(session.inputMetadata)[0]) ||
+      "images";
 
-    // Find occupied slots
-    const occupied = [];
+    const tensor = new ort.Tensor("float32", chw, [1, 3, H, W]);
+
+    // === Run ONNX model (expects NMS-enabled output: (1, 300, 6) xyxy+conf+cls in 640 space) ===
+    const output = await session.run({ [inputName]: tensor });
+    const outName = Object.keys(output)[0];
+    // out tensor is usually { data: Float32Array, dims: [1,300,6], type:'float32' }
+    const data = output[outName].data || output[outName]; // flattened length = 300 * 6
+
+    // === Parse detections: xyxy pixels in MODEL space (640) -> map back to ORIGINAL space ===
     const detections = [];
-    
-    // First, collect all valid detections
-    for (let i = 0; i < predictions.length; i += 6) {
-      const [xc, yc, w, h, conf, classId] = predictions.slice(i, i + 6);
-      
-      // Lower confidence threshold to catch more cars
-      if (conf < 0.4 || classId !== 0) continue;
-      
-      // Filter out very small or very large detections
-      if (w < 0.02 || h < 0.02 || w > 0.9 || h > 0.9) continue;
+    for (let i = 0; i + 5 < data.length; i += 6) {
+      const x1m = data[i + 0];
+      const y1m = data[i + 1];
+      const x2m = data[i + 2];
+      const y2m = data[i + 3];
+      const conf = data[i + 4];
+      const classId = data[i + 5];
 
-      const x1 = xc * 640 - (w * 640) / 2;
-      const y1 = yc * 640 - (h * 640) / 2;
-      const x2 = xc * 640 + (w * 640) / 2;
-      const y2 = yc * 640 + (h * 640) / 2;
+      // Match Ultralytics default conf ~0.25; keep your class filter if cars are class 0
+      if (conf < 0.25) continue;
+      if (classId !== 0) continue; // remove this line if your model/class mapping differs
+
+      // Invert letterbox: model(640) -> ORIGINAL pixels
+      let x1 = (x1m - padX) / scale;
+      let y1 = (y1m - padY) / scale;
+      let x2 = (x2m - padX) / scale;
+      let y2 = (y2m - padY) / scale;
+
+      // Clamp to image bounds
+      x1 = Math.max(0, Math.min(origW, x1));
+      x2 = Math.max(0, Math.min(origW, x2));
+      y1 = Math.max(0, Math.min(origH, y1));
+      y2 = Math.max(0, Math.min(origH, y2));
+
+      // (Optional) size sanity check in ORIGINAL space
+      const bw = (x2 - x1) / origW;
+      const bh = (y2 - y1) / origH;
+      if (bw < 0.02 || bh < 0.02 || bw > 0.9 || bh > 0.9) continue;
 
       detections.push(new Detection(x1, y1, x2, y2, conf, "car"));
     }
@@ -199,25 +252,19 @@ export const processFile = async (req, res) => {
     // Sort detections by confidence (highest first)
     detections.sort((a, b) => b.getConfidence() - a.getConfidence());
 
-    // Check each parking slot against all detections
+    // Check each parking slot (ORIGINAL coords) vs detections (also ORIGINAL coords)
+    const occupied = [];
     for (const box of parkingBoxes.getParkingBoxes()) {
       let isOccupied = false;
-      
-      for (const detection of detections) {
-        if (doesIntersect(box, detection)) {
-          isOccupied = true;
-          break;
-        }
+      for (const det of detections) {
+        if (doesIntersect(box, det)) { isOccupied = true; break; }
       }
-      
-      if (isOccupied) {
-        occupied.push(box.getLabel());
-      }
+      if (isOccupied) occupied.push(box.getLabel());
     }
 
-    // Create simple response
-    const allSlots = parkingBoxes.getParkingBoxes().map(box => box.getLabel());
-    const available = allSlots.filter(slot => !occupied.includes(slot));
+    // Build response
+    const allSlots = parkingBoxes.getParkingBoxes().map(b => b.getLabel());
+    const available = allSlots.filter(s => !occupied.includes(s));
 
     res.json({
       success: true,
@@ -225,6 +272,8 @@ export const processFile = async (req, res) => {
       available: available.sort((a, b) => parseInt(a) - parseInt(b)),
       total: allSlots.length,
       debug: {
+        modelInput: [1, 3, TARGET, TARGET],
+        scale, padX, padY, origW, origH,
         detectionsFound: detections.length,
         occupiedCount: occupied.length,
         availableCount: available.length
@@ -233,129 +282,6 @@ export const processFile = async (req, res) => {
 
   } catch (error) {
     console.error("❌ Error:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Get all parking slots for a parking lot
-export const getParkingSlots = async (req, res) => {
-  try {
-    const parkingLotId = parseInt(req.params.parkingLotId) || 1;
-    const parkingService = new ParkingService();
-    const slots = await parkingService.getParkingSlots(parkingLotId);
-    
-    res.json({
-      success: true,
-      parkingLotId: parkingLotId,
-      totalSlots: slots.length,
-      slots: slots
-    });
-  } catch (error) {
-    console.error("❌ Error getting parking slots:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Create/Update parking slots for a parking lot
-export const createParkingSlots = async (req, res) => {
-  try {
-    const parkingLotId = parseInt(req.params.parkingLotId) || 1;
-    const { slots } = req.body;
-    
-    if (!slots || !Array.isArray(slots)) {
-      return res.status(400).json({ error: "Slots array is required" });
-    }
-    
-    const parkingService = new ParkingService();
-    const createdSlots = await parkingService.registerParkingSlots(parkingLotId, slots);
-    
-    res.json({
-      success: true,
-      parkingLotId: parkingLotId,
-      totalSlots: createdSlots.length,
-      slots: createdSlots
-    });
-  } catch (error) {
-    console.error("❌ Error creating parking slots:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Delete all parking slots for a parking lot
-export const deleteParkingSlots = async (req, res) => {
-  try {
-    const parkingLotId = parseInt(req.params.parkingLotId) || 1;
-    const parkingService = new ParkingService();
-    const result = await parkingService.deleteParkingSlots(parkingLotId);
-    
-    res.json({
-      success: true,
-      message: result.message,
-      parkingLotId: parkingLotId
-    });
-  } catch (error) {
-    console.error("❌ Error deleting parking slots:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Get parking lot information
-export const getParkingLot = async (req, res) => {
-  try {
-    const parkingLotId = parseInt(req.params.parkingLotId) || 1;
-    const parkingService = new ParkingService();
-    const parkingLot = await parkingService.getParkingLot(parkingLotId);
-    
-    if (!parkingLot) {
-      return res.status(404).json({ error: "Parking lot not found" });
-    }
-    
-    res.json({
-      success: true,
-      parkingLot: parkingLot
-    });
-  } catch (error) {
-    console.error("❌ Error getting parking lot:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Get all parking lots
-export const getAllParkingLots = async (req, res) => {
-  try {
-    const parkingService = new ParkingService();
-    // For now, we'll just return the default parking lot
-    // In a real implementation, you'd have a method to get all lots
-    const parkingLot = await parkingService.getParkingLot(1);
-    
-    res.json({
-      success: true,
-      parkingLots: parkingLot ? [parkingLot] : []
-    });
-  } catch (error) {
-    console.error("❌ Error getting parking lots:", error);
-    res.status(500).json({ error: error.message });
-  }
-};
-
-// ✅ Create a new parking lot
-export const createParkingLot = async (req, res) => {
-  try {
-    const { name, description } = req.body;
-    
-    if (!name) {
-      return res.status(400).json({ error: "Parking lot name is required" });
-    }
-    
-    const parkingService = new ParkingService();
-    const parkingLot = await parkingService.createParkingLot(name, description);
-    
-    res.status(201).json({
-      success: true,
-      parkingLot: parkingLot
-    });
-  } catch (error) {
-    console.error("❌ Error creating parking lot:", error);
     res.status(500).json({ error: error.message });
   }
 };
